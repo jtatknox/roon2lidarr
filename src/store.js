@@ -210,6 +210,17 @@ function createStore({ dir, importDir = null, logger, readOnly = false, now = Da
     }
   }
 
+  // Also in read-only mode: the user must see the migrated list, and it holds no results of the run.
+  async function saveMigration(source) {
+    logger.info(`Migrated version 1 state file with ${albums.size} albums: ${source}`);
+    try {
+      await write();
+      logger.info(`Wrote the migrated list: ${file}`);
+    } catch (err) {
+      logger.error(`Cannot write the migrated list: ${err.message}`);
+    }
+  }
+
   async function load() {
     try {
       const { state, source, original } = await read();
@@ -218,8 +229,12 @@ function createStore({ dir, importDir = null, logger, readOnly = false, now = Da
       for (const [key, entry] of albums) index(key, entry);
       version1Original = original;
       loadFailed = false;
-      if (original) logger.info(`Migrated version 1 state file with ${albums.size} albums: ${source}`);
-      else await warnIfNotImported();
+      if (original) {
+        await saveMigration(source);
+      } else if (source) {
+        logger.info(`Album list: ${file}, ${albums.size} albums`);
+        await warnIfNotImported();
+      }
     } catch (err) {
       loadFailed = true;
       err.retryable = false;

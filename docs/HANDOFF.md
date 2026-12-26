@@ -139,12 +139,14 @@ store.due(nowMs)                // entries with status pending/not_found and nex
 
 **Import.** Version 1 kept its list next to `index.js`, not in the data folder. `createStore({ dir, importDir, … })`: if `<dir>/album_cache.json` does not exist, read `<importDir>/album_cache.json`. If it is a version 1 list, migrate it as below; never change it. Conditions:
 - No import if `<dir>/album_cache.v1.json` exists: the import is complete, and someone removed the state file to get a new baseline.
+- Write the migrated list and the copy immediately at the load, also if `readOnly`: the user must see that the migration worked. An error in this write goes to the log and does not stop the program. All other saves stay a no-op if `readOnly`.
+- At each start, the log shows the source of the list: `Migrated …`, `Album list: …` or `Found no album list: …`.
 - If there is no list in either place, write a warning that names both paths.
 - A damaged file throws `STATE_CORRUPT` with its path. A version 2 file is ignored with a warning.
 - If the state file contains only baseline albums, and there is a version 1 list that was never imported, write a warning that tells the user which file to delete.
 
 **Migration from version 1.** A file with no `version` has this form: `{ "albums": [["Artist|Title", {…}], …], "lastCacheDate": "Sun Oct 26 2025" }`.
-Split each key at the first `|`. Write a copy of the original to `album_cache.v1.json` before the first save, and do not replace that copy if it exists.
+Split each key at the first `|`. Write a copy of the original to `album_cache.v1.json` before the new list, and do not replace that copy if it exists.
 Set `baselineComplete` to true if there is at least one album. Set `lastScanAt` to null. Then, in this order:
 
 | Version 1 entry | Version 2 status |
@@ -325,7 +327,7 @@ Packages A to C are written at the same time, so a `require` of another package 
 
 - `package.json`: `name`, `version` `2.0.0`, `private: true`, `description`, `license` (see `LICENSE`), `main`, `engines.node` `>=22`, scripts `start` and `test`. Pin the two Roon packages to the commits in the current `package-lock.json`. Remove `express`, `cors` and `node-roon-api-settings`. Make a new lock file with npm. `npm audit` must show 0 vulnerabilities.
 - `Dockerfile`: `node:24-alpine`; `npm ci --omit=dev`; copy only `index.js`, `package.json` and `src`; `ENV NODE_ENV=production DATA_DIR=/data`; `VOLUME /data`; run as the user `node` by default, and `/data` must be writable for that user; no `EXPOSE`; exec form of `CMD`.
-- `compose.yaml`: no `version`; service `roon2lidarr`; `build: .`; `network_mode: host` with a comment that explains why (Roon discovery uses multicast); `restart: unless-stopped`; `./data:/data`, so that the user can see and replace the files; `.:/project:ro` with `IMPORT_DIR: /project` for the version 1 list; `user: root`, because a NAS often lets only root use the files in a shared folder; the variables come from `.env` with `env_file`.
+- `compose.yaml`: no `version`; service `roon2lidarr`; `build: .`; `network_mode: host` with a comment that explains why (Roon discovery uses multicast); `restart: unless-stopped`; `./index.js` and `./src` read-only over the code of the image, so that an old image never runs old code; `./data:/data`, so that the user can see and replace the files; `.:/project:ro` with `IMPORT_DIR: /project` for the version 1 list; `user: root`, because a NAS often lets only root use the files in a shared folder; the variables come from `.env` with `env_file`.
 - `.gitignore` and `.dockerignore`: `node_modules`, `data/`, `.env`, `config.json`, `album_cache*.json`, `roon-state.json`; the Docker file also `.git`, `test`, `docs`.
 - `README.md`: write short, simple sentences in the active voice. Sections: purpose; how it works (say clearly that baseline albums are **not** sent to Lidarr); installation with Docker and without Docker; how to authorize the extension in Roon (Settings → Extensions); all variables from section 4; first test with `DRY_RUN=true`; the `MAX_NEW_ALBUMS` protection; **upgrade from version 1** (the program finds the old list itself, but the user must make sure that `git pull` did not remove it; remove the old "Roon-Lidarr Integration" extension in Roon and authorize the new one, because the old token was public); problem solving; development (`npm test`).
 

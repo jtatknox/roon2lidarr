@@ -30,7 +30,7 @@ async function main({ env = process.env } = {}) {
     return;
   }
 
-  if (config.dryRun) logger.warn('DRY RUN: nothing is changed in Lidarr and the album state is not saved.');
+  if (config.dryRun) logger.warn('DRY RUN: nothing is changed in Lidarr, and new albums and results are not saved.');
 
   let sync;
   const cycle = () => sync.runOnce();

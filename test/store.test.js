@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fsSync = require('node:fs');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
@@ -145,8 +146,8 @@ test('version 1 migration', async (t) => {
   assert.equal(store.get('a;b|same').status, 'done');
   assert.equal(store.get('c|coll').status, 'baseline');
   assert.deepEqual(store.due(NOW).map((e) => e.key).sort(), ['lost|three', 'wait|four part']);
-  assert.deepEqual(await fs.readdir(dir), ['album_cache.json']);
-
+  assert.equal(await read(dir, 'album_cache.v1.json'), original);
+  assert.equal(JSON.parse(await read(dir)).version, 2);
   await store.save();
   assert.equal(await read(dir, 'album_cache.v1.json'), original);
   assert.equal(JSON.parse(await read(dir)).version, 2);
@@ -232,15 +233,20 @@ test('the version 1 list is imported from its old folder', async (t) => {
   assert.equal(dry.get('base|one').status, 'baseline');
   assert.deepEqual(dry.due(NOW).map((e) => e.key), ['wait|two']);
   assert.match(lines.join('\n'), new RegExp(`Migrated .* 2 albums: ${path.join(importDir, 'album_cache.json')}`));
-  await dry.save();
-  assert.deepEqual(await fs.readdir(dir), []);
-
-  const store = open(dir, { importDir });
-  await store.load();
-  await store.save();
+  // A dry run writes the migrated list, but not its results.
+  const migrated = await read(dir);
+  assert.equal(JSON.parse(migrated).albums['wait|two'].status, 'pending');
   assert.equal(await read(dir, 'album_cache.v1.json'), version1);
-  assert.equal(JSON.parse(await read(dir)).version, 2);
   assert.equal(await read(importDir), version1);
+  dry.update('wait|two', { status: 'done' });
+  await dry.save();
+  assert.equal(await read(dir), migrated);
+
+  lines.length = 0;
+  const store = open(dir, { importDir, logger: log });
+  await store.load();
+  assert.deepEqual(lines, [`info Album list: ${path.join(dir, 'album_cache.json')}, 2 albums`]);
+  assert.deepEqual(store.due(NOW).map((e) => e.key), ['wait|two']);
 });
 
 test('the log names each place without an album list', async (t) => {
@@ -270,13 +276,13 @@ test('a baseline from before the import gives a warning until the import is done
   const store = open(dir, { importDir, logger: log });
   await store.load();
   assert.equal(store.size, 1);
-  assert.equal(lines.length, 1);
-  assert.match(lines[0], /^warn .* is not imported/);
+  assert.equal(lines.length, 2);
+  assert.match(lines[1], /^warn .* is not imported/);
 
   lines.length = 0;
   await fs.writeFile(path.join(dir, 'album_cache.v1.json'), version1);
   await open(dir, { importDir, logger: log }).load();
-  assert.deepEqual(lines, []);
+  assert.doesNotMatch(lines.join(), /warn/);
 });
 
 test('a damaged or foreign file in the old folder', async (t) => {
@@ -308,4 +314,19 @@ test('a file that someone else changed is not replaced', async (t) => {
   await store.save();
   await store.save();
   assert.equal(JSON.parse(await read(dir)).version, 2);
+});
+
+test('a migrated list that cannot be written gives an error and stays usable', async (t) => {
+  const { importDir, dir } = await upgradeFolder(t);
+  const { lines, logger: log } = recorder();
+  // A file in the place of the data folder makes the write fail, also for root.
+  const info = (text) => {
+    log.info(text);
+    fsSync.rmdirSync(dir);
+    fsSync.writeFileSync(dir, '');
+  };
+  const store = open(dir, { importDir, logger: { ...log, info } });
+  await store.load();
+  assert.equal(store.due(NOW).length, 1);
+  assert.match(lines.at(-1), /^error Cannot write the migrated list/);
 });

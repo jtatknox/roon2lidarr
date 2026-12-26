@@ -43,7 +43,9 @@ docker compose logs -f
 
 Then [authorize the extension in Roon](#authorize-the-extension-in-roon).
 
-The program keeps its data in the `data` folder, next to `compose.yaml`. The container sees this folder as `/data`. The container runs as root, because a NAS often lets only root use the files in a shared folder. After you change `.env`, run `docker compose up -d` again. `docker compose restart` does not read `.env` again.
+The program keeps its data in the `data` folder, next to `compose.yaml`. The container sees this folder as `/data`. The container runs as root, because a NAS often lets only root use the files in a shared folder. After you change `.env` or `compose.yaml`, run `docker compose up -d` again. `docker compose restart` does not read these files again.
+
+The container runs the code of the `roon2lidarr` folder. After an update, `docker compose restart` is sufficient. If the update changed `package.json` or `Dockerfile`, run `docker compose up -d --build`.
 
 ## Install without Docker
 
@@ -92,7 +94,7 @@ An empty value is the same as no value. If a value has a wrong format (for examp
 
 ## First test with DRY_RUN=true
 
-In a dry run, the program reads from Roon, MusicBrainz and Lidarr, but it changes nothing in Lidarr. It does not save the album state. It does save the Roon authorization.
+In a dry run, the program reads from Roon, MusicBrainz and Lidarr, but it changes nothing in Lidarr. It does not save new albums or results. It does save the Roon authorization, and the album list that it migrates from version 1.
 
 1. Set `DRY_RUN=true` and `SCAN_INTERVAL_HOURS=1` in `.env`.
 2. Start the program.
@@ -125,17 +127,17 @@ The program finds the old album list itself. Version 1 kept `album_cache.json` i
 4. Get the new code (`git pull`). If Git refuses because you changed a file, restore that file with `git checkout -- <file>`, then pull again.
 5. Make sure that `album_cache.json` is still in the `roon2lidarr` folder. Git can remove it in step 4. If it is not there, put your copy back.
 6. Run `cp .env.example .env`. Write your settings into `.env`, and keep `DRY_RUN=true`.
-7. Start the program: `docker compose up -d --build`, or `npm ci --omit=dev` and then `node --env-file=.env index.js`.
-8. **Read the log before you continue.** It must show `Migrated version 1 state file with ... albums` and `Lidarr <version> is ready`. The program then processes the albums that version 1 did not complete. There can be many of them, and `MAX_NEW_ALBUMS` does not limit them.
+7. Start the program: `docker compose up -d --build --force-recreate`, or `npm ci --omit=dev` and then `node --env-file=.env index.js`.
+8. **Read the log before you continue.** It must show `Migrated version 1 state file with ... albums`, `Wrote the migrated list` and `Lidarr <version> is ready`. The program then processes the albums that version 1 did not complete. There can be many of them, and `MAX_NEW_ALBUMS` does not limit them.
 9. In Roon, go to **Settings → Extensions**. Remove the old **Roon-Lidarr Integration** extension, because its token was public. Then enable **Roon to Lidarr**.
 10. Delete the old `config.json` file, if it is still in the `roon2lidarr` folder.
 11. If the list of albums in the log is correct, set `DRY_RUN=false` and start the program again.
 
-At the first save of a normal run, the program writes the new list to `data/album_cache.json` and a copy of the old list to `data/album_cache.v1.json`. After that, it does not read the old file again.
+The program writes the new list to `data/album_cache.json` and a copy of the old list to `data/album_cache.v1.json` immediately, also in a dry run. After that, it does not read the old file again, and the log shows `Album list: ...` at each start. To migrate again, stop the program, delete these two files from `data`, and start the program.
 
 If the log shows `Found no album list: ...`, the program did not find the old list. Put `album_cache.json` into the `roon2lidarr` folder and start the program again. If it shows `The version 1 list ... is not imported`, the program made a new list before it found the old one. Stop the program, delete `data/album_cache.json`, and start the program again.
 
-If the list in step 8 contains albums that you do not want, do not set `DRY_RUN=false`. Move the old `album_cache.json` out of the `roon2lidarr` folder and start the program. It then makes a new baseline.
+If the list in step 8 contains albums that you do not want, do not set `DRY_RUN=false`. Stop the program, delete `data/album_cache.json` and start the program. It then makes a new baseline. Keep `data/album_cache.v1.json`, because it prevents a second migration.
 
 ## Problem solving
 
