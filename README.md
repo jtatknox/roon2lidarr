@@ -133,7 +133,7 @@ The program finds the old album list itself. Version 1 kept `album_cache.json` i
 
 At the first save of a normal run, the program writes the new list to `data/album_cache.json` and a copy of the old list to `data/album_cache.v1.json`. After that, it does not read the old file again.
 
-If the log shows `First scan: recorded ...` and no `Migrated ...` line, the program did not find the old list. If it shows `The version 1 list ... is not imported`, the program made a new list before it found the old one. Stop the program, delete `data/album_cache.json`, and start the program again.
+If the log shows `Found no album list: ...`, the program did not find the old list. Put `album_cache.json` into the `roon2lidarr` folder and start the program again. If it shows `The version 1 list ... is not imported`, the program made a new list before it found the old one. Stop the program, delete `data/album_cache.json`, and start the program again.
 
 If the list in step 8 contains albums that you do not want, do not set `DRY_RUN=false`. Move the old `album_cache.json` out of the `roon2lidarr` folder and start the program. It then makes a new baseline.
 

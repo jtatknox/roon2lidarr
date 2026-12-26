@@ -195,6 +195,8 @@ function createStore({ dir, importDir = null, logger, readOnly = false, now = Da
       if (result.original) return result;
       logger.warn(`Ignored ${importFile}: it is not a version 1 list.`);
     }
+    const places = importFile ? `${file} or ${importFile}` : file;
+    logger.warn(`Found no album list: ${places}. The first scan makes a new baseline.`);
     return { state: { albums: new Map(), baselineComplete: false, lastScanAt: null }, original: null };
   }
 

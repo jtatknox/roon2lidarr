@@ -139,6 +139,7 @@ store.due(nowMs)                // entries with status pending/not_found and nex
 
 **Import.** Version 1 kept its list next to `index.js`, not in the data folder. `createStore({ dir, importDir, … })`: if `<dir>/album_cache.json` does not exist, read `<importDir>/album_cache.json`. If it is a version 1 list, migrate it as below; never change it. Conditions:
 - No import if `<dir>/album_cache.v1.json` exists: the import is complete, and someone removed the state file to get a new baseline.
+- If there is no list in either place, write a warning that names both paths.
 - A damaged file throws `STATE_CORRUPT` with its path. A version 2 file is ignored with a warning.
 - If the state file contains only baseline albums, and there is a version 1 list that was never imported, write a warning that tells the user which file to delete.
 

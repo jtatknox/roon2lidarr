@@ -243,6 +243,14 @@ test('the version 1 list is imported from its old folder', async (t) => {
   assert.equal(await read(importDir), version1);
 });
 
+test('the log names each place without an album list', async (t) => {
+  const importDir = await tempDir(t);
+  const { lines, logger: log } = recorder();
+  await open(path.join(importDir, 'data'), { importDir, logger: log }).load();
+  assert.equal(lines.length, 1);
+  for (const place of ['data/album_cache.json', 'album_cache.json']) assert.ok(lines[0].includes(path.join(importDir, place)));
+});
+
 test('the import does not occur again after someone removes the state file', async (t) => {
   const { importDir, dir } = await upgradeFolder(t);
   await fs.writeFile(path.join(dir, 'album_cache.v1.json'), version1);
@@ -283,7 +291,7 @@ test('a damaged or foreign file in the old folder', async (t) => {
   const store = open(dir, { importDir, logger: log });
   await store.load();
   assert.equal(store.baselineComplete, false);
-  assert.match(lines.join(), /^warn Ignored/);
+  assert.match(lines[0], /^warn Ignored/);
 });
 
 test('a file that someone else changed is not replaced', async (t) => {
