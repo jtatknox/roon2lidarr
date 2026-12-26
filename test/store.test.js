@@ -203,3 +203,101 @@ test('findRelated never relates an empty artist or title', async (t) => {
   assert.equal(store.findRelated({ artist: ' / ', title: 'X' }), undefined);
   assert.equal(store.findRelated({ artist: 'A', title: '' }), undefined);
 });
+
+const version1 = JSON.stringify({
+  albums: [['Base|One', { initialCacheEntry: true }], ['Wait|Two', { lidarrProcessed: false }]],
+  lastCacheDate: 'Sun Oct 26 2025',
+});
+
+function recorder() {
+  const lines = [];
+  const add = (level) => (text) => lines.push(`${level} ${text}`);
+  return { lines, logger: { debug() {}, info: add('info'), warn: add('warn'), error: add('error') } };
+}
+
+// The folder layout of a real upgrade: the old list is in the program folder, the new data in its data folder.
+async function upgradeFolder(t) {
+  const importDir = await tempDir(t);
+  const dir = path.join(importDir, 'data');
+  await fs.mkdir(dir);
+  await fs.writeFile(path.join(importDir, 'album_cache.json'), version1);
+  return { importDir, dir };
+}
+
+test('the version 1 list is imported from its old folder', async (t) => {
+  const { importDir, dir } = await upgradeFolder(t);
+  const { lines, logger: log } = recorder();
+  const dry = open(dir, { importDir, logger: log, readOnly: true });
+  await dry.load();
+  assert.equal(dry.get('base|one').status, 'baseline');
+  assert.deepEqual(dry.due(NOW).map((e) => e.key), ['wait|two']);
+  assert.match(lines.join('\n'), new RegExp(`Migrated .* 2 albums: ${path.join(importDir, 'album_cache.json')}`));
+  await dry.save();
+  assert.deepEqual(await fs.readdir(dir), []);
+
+  const store = open(dir, { importDir });
+  await store.load();
+  await store.save();
+  assert.equal(await read(dir, 'album_cache.v1.json'), version1);
+  assert.equal(JSON.parse(await read(dir)).version, 2);
+  assert.equal(await read(importDir), version1);
+});
+
+test('the import does not occur again after someone removes the state file', async (t) => {
+  const { importDir, dir } = await upgradeFolder(t);
+  await fs.writeFile(path.join(dir, 'album_cache.v1.json'), version1);
+  const store = open(dir, { importDir });
+  await store.load();
+  assert.equal(store.size, 0);
+});
+
+test('a baseline from before the import gives a warning until the import is done', async (t) => {
+  const { importDir, dir } = await upgradeFolder(t);
+  const first = open(dir);
+  await first.load();
+  first.setBaseline([lemons]);
+  await first.save();
+
+  const { lines, logger: log } = recorder();
+  const store = open(dir, { importDir, logger: log });
+  await store.load();
+  assert.equal(store.size, 1);
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], /^warn .* is not imported/);
+
+  lines.length = 0;
+  await fs.writeFile(path.join(dir, 'album_cache.v1.json'), version1);
+  await open(dir, { importDir, logger: log }).load();
+  assert.deepEqual(lines, []);
+});
+
+test('a damaged or foreign file in the old folder', async (t) => {
+  const { importDir, dir } = await upgradeFolder(t);
+  const old = path.join(importDir, 'album_cache.json');
+  for (const content of ['', '{"albums":[[']) {
+    await fs.writeFile(old, content);
+    await assert.rejects(open(dir, { importDir }).load(), (err) => err.code === 'STATE_CORRUPT' && err.message.includes(old));
+  }
+  await fs.writeFile(old, '{"version":2,"baselineComplete":true,"lastScanAt":null,"albums":{}}');
+  const { lines, logger: log } = recorder();
+  const store = open(dir, { importDir, logger: log });
+  await store.load();
+  assert.equal(store.baselineComplete, false);
+  assert.match(lines.join(), /^warn Ignored/);
+});
+
+test('a file that someone else changed is not replaced', async (t) => {
+  const dir = await tempDir(t);
+  const store = open(dir);
+  await store.load();
+  // Someone adds the version 1 list while the program waits for Roon.
+  await fs.writeFile(path.join(dir, 'album_cache.json'), version1);
+  store.setBaseline([lemons]);
+  await assert.rejects(store.save(), { code: 'STATE_CHANGED', retryable: false });
+  assert.equal(await read(dir), version1);
+
+  await fs.rm(path.join(dir, 'album_cache.json'));
+  await store.save();
+  await store.save();
+  assert.equal(JSON.parse(await read(dir)).version, 2);
+});

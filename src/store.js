@@ -123,13 +123,30 @@ async function writeAtomic(file, content) {
   }
 }
 
-function createStore({ dir, logger, readOnly = false, now = Date.now }) {
+const exists = (file) => fs.access(file).then(() => true, () => false);
+
+async function readIfPresent(file) {
+  try {
+    return await fs.readFile(file, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+function createStore({ dir, importDir = null, logger, readOnly = false, now = Date.now }) {
   const file = path.join(dir, FILE_NAME);
+  // The place of the version 1 list, or null if it is the state file itself.
+  const importFile = importDir && path.resolve(importDir) !== path.resolve(dir)
+    ? path.join(importDir, FILE_NAME)
+    : null;
   const backupFile = path.join(dir, BACKUP_NAME);
   let albums = new Map();
   let baselineComplete = false;
   let lastScanAt = null;
   let version1Original = null;
+  // The file content after the last load or save, so that a file from someone else is not overwritten.
+  let onDisk = null;
   let loadFailed = false;
   let queue = Promise.resolve();
   // Normalized title -> key -> normalized artist parts, so that findRelated does not rescan all entries.
@@ -149,21 +166,12 @@ function createStore({ dir, logger, readOnly = false, now = Date.now }) {
     index(key, entry);
   }
 
-  async function read() {
-    await fs.mkdir(dir, { recursive: true });
-    let content;
-    try {
-      content = await fs.readFile(file);
-    } catch (err) {
-      if (err.code === 'ENOENT') return { state: { albums: new Map(), baselineComplete: false, lastScanAt: null } };
-      throw err;
-    }
-
+  function parse(content, source) {
     let data;
     try {
-      data = JSON.parse(content.toString('utf8'));
+      data = JSON.parse(content);
     } catch {
-      throw fail('STATE_CORRUPT', `State file is not valid JSON, repair or remove it: ${file}`);
+      throw fail('STATE_CORRUPT', `State file is not valid JSON, repair or remove it: ${source}`);
     }
 
     const isVersion1 = isObject(data) && data.version === undefined;
@@ -171,20 +179,45 @@ function createStore({ dir, logger, readOnly = false, now = Date.now }) {
     if (isVersion1) state = migrateVersion1(data, toIso(now()));
     else if (isObject(data) && data.version === 2) state = parseVersion2(data);
     if (!state) {
-      throw fail('STATE_CORRUPT', `State file has an unknown structure, repair or remove it: ${file}`);
+      throw fail('STATE_CORRUPT', `State file has an unknown structure, repair or remove it: ${source}`);
     }
-    return { state, original: isVersion1 ? content : null };
+    return { state, source, original: isVersion1 ? content : null };
+  }
+
+  async function read() {
+    await fs.mkdir(dir, { recursive: true });
+    onDisk = await readIfPresent(file);
+    if (onDisk !== null) return parse(onDisk, file);
+    const old = importFile ? await readIfPresent(importFile) : null;
+    // The copy shows that the import is complete. Someone then removed the state file to get a new baseline.
+    if (old !== null && !(await exists(backupFile))) {
+      const result = parse(old, importFile);
+      if (result.original) return result;
+      logger.warn(`Ignored ${importFile}: it is not a version 1 list.`);
+    }
+    return { state: { albums: new Map(), baselineComplete: false, lastScanAt: null }, original: null };
+  }
+
+  // A baseline that was made before the import hides the albums that version 1 did not complete.
+  async function warnIfNotImported() {
+    if (!importFile || !baselineComplete) return;
+    for (const entry of albums.values()) if (entry.status !== 'baseline') return;
+    if (await exists(importFile) && !(await exists(backupFile))) {
+      logger.warn(`The version 1 list ${importFile} is not imported, because ${file} exists. `
+        + 'To import it, stop the program, delete the second file and start the program again.');
+    }
   }
 
   async function load() {
     try {
-      const { state, original = null } = await read();
+      const { state, source, original } = await read();
       ({ albums, baselineComplete, lastScanAt } = state);
       titles = new Map();
       for (const [key, entry] of albums) index(key, entry);
       version1Original = original;
       loadFailed = false;
-      if (original) logger.info(`Migrated version 1 state file with ${albums.size} albums`);
+      if (original) logger.info(`Migrated version 1 state file with ${albums.size} albums: ${source}`);
+      else await warnIfNotImported();
     } catch (err) {
       loadFailed = true;
       err.retryable = false;
@@ -208,6 +241,10 @@ function createStore({ dir, logger, readOnly = false, now = Date.now }) {
   async function write() {
     // An empty store must never replace a file that could not be read.
     if (loadFailed) throw fail('STATE_NOT_LOADED', `State file was not loaded and is not replaced: ${file}`);
+    const current = await readIfPresent(file);
+    if (current !== null && current !== onDisk) {
+      throw fail('STATE_CHANGED', `The file changed after the start and is not replaced. Restart to use it: ${file}`);
+    }
     if (version1Original) await backUpVersion1();
     const state = {
       version: 2,
@@ -215,7 +252,9 @@ function createStore({ dir, logger, readOnly = false, now = Date.now }) {
       lastScanAt,
       albums: Object.fromEntries(albums),
     };
-    await writeAtomic(file, `${JSON.stringify(state, null, 2)}\n`);
+    const content = `${JSON.stringify(state, null, 2)}\n`;
+    await writeAtomic(file, content);
+    onDisk = content;
   }
 
   function save() {

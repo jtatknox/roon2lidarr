@@ -23,7 +23,7 @@ async function main({ env = process.env } = {}) {
   try {
     config = loadConfig(env);
     logger = createLogger(config.logLevel);
-    store = createStore({ dir: config.dataDir, logger, readOnly: config.dryRun });
+    store = createStore({ dir: config.dataDir, importDir: config.importDir, logger, readOnly: config.dryRun });
     await store.load();
   } catch (err) {
     fail(`Cannot start: ${err.message}`);

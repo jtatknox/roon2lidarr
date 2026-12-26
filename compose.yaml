@@ -4,12 +4,14 @@ services:
     # Roon discovery uses multicast, which does not cross the default Docker bridge network.
     network_mode: host
     restart: unless-stopped
+    # A NAS often lets only root use the files in a shared folder.
+    user: root
     env_file: .env
     environment:
-      # A DATA_DIR line in .env must not move the state out of the volume.
+      # These lines have priority over .env. The folders must agree with the volumes below.
       DATA_DIR: /data
+      IMPORT_DIR: /project
     volumes:
-      - data:/data
-
-volumes:
-  data:
+      - ./data:/data
+      # Read only. The program finds the album_cache.json of version 1 here.
+      - .:/project:ro

@@ -74,6 +74,8 @@ function loadConfig(env = process.env) {
       contact: read('MUSICBRAINZ_CONTACT', DEFAULT_CONTACT),
     }),
     dataDir: path.resolve(read('DATA_DIR', './data')),
+    // Version 1 kept its album list next to index.js.
+    importDir: path.resolve(read('IMPORT_DIR', path.join(__dirname, '..'))),
     scanIntervalMs: duration('SCAN_INTERVAL_HOURS', 24, HOUR_MS),
     notFoundRetryMs: duration('RETRY_DAYS', 7, DAY_MS),
     maxNewAlbums: integer('MAX_NEW_ALBUMS', 100, 0),

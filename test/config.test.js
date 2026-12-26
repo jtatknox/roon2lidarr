@@ -26,6 +26,7 @@ test('defaults, also for empty strings', () => {
     },
     musicbrainz: { url: 'https://musicbrainz.org', contact: 'https://github.com/jtatknox/roon2lidarr' },
     dataDir: path.resolve('./data'),
+    importDir: path.resolve(__dirname, '..'),
     scanIntervalMs: 86400000,
     notFoundRetryMs: 604800000,
     maxNewAlbums: 100,

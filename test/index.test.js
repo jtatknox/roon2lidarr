@@ -19,7 +19,7 @@ function setup(t, { configError, loadError, baselineComplete = false, dryRun = f
     './src/config': {
       loadConfig: () => {
         if (configError) throw configError;
-        return { dryRun, dataDir: '/nowhere', logLevel: 'info' };
+        return { dryRun, dataDir: '/nowhere', importDir: '/old', logLevel: 'info' };
       },
     },
     './src/logger': { createLogger: () => logger },
