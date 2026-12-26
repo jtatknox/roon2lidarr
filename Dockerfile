@@ -1,19 +1,18 @@
-FROM node:20-alpine
+FROM node:24-alpine
 
-# Set working directory
-WORKDIR /usr/src/app
+WORKDIR /app
 
-# Copy dependency files
-COPY package*.json ./
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
 
-# Install production dependencies
-RUN npm ci --only=production
+COPY index.js ./
+COPY src ./src
 
-# Copy app source
-COPY . .
+ENV NODE_ENV=production DATA_DIR=/data
 
-# Expose port if needed (e.g. 3000)
-EXPOSE 3000
+# A new volume copies the owner of this folder, so the unprivileged user can write to it.
+RUN mkdir -p /data && chown node:node /data
+VOLUME /data
 
-# Run the application
+USER node
 CMD ["node", "index.js"]

@@ -1,9 +1,19 @@
 {
+  "name": "roon2lidarr",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Roon extension that sends new albums in the Roon library to Lidarr",
+  "license": "MIT",
+  "main": "index.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test"
+  },
   "dependencies": {
-    "cors": "^2.8.5",
-    "express": "^5.1.0",
-    "node-roon-api": "github:RoonLabs/node-roon-api",
-    "node-roon-api-browse": "github:RoonLabs/node-roon-api-browse",
-    "node-roon-api-settings": "github:RoonLabs/node-roon-api-settings"
+    "node-roon-api": "github:RoonLabs/node-roon-api#055dae6c2ac45b6c738aa3b9e5ac1fd722ed60e8",
+    "node-roon-api-browse": "github:RoonLabs/node-roon-api-browse#98adcbaba3a30fd6ce109c1f04cd361536143222"
   }
 }

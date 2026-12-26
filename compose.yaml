@@ -1,13 +1,21 @@
-version: "2.0"
 services:
-  roon-app:
+  roon2lidarr:
     build: .
-    container_name: roon-app
+    # Roon discovery uses multicast, which does not cross the default Docker bridge network.
+    network_mode: host
     restart: unless-stopped
-    ports:
-      - "3000:3000"   # change if your app uses another port
-    volumes:
-      - .:/usr/src/app
+    # A NAS often lets only root use the files in a shared folder.
+    user: root
+    env_file: .env
     environment:
-      - NODE_ENV=production
-      - LIDARR_API_KEY=[your API Key]
+      # These lines have priority over .env. The folders must agree with the volumes below.
+      DATA_DIR: /data
+      IMPORT_DIR: /project
+    volumes:
+      # The container runs the code of this folder. After an update, a restart is sufficient,
+      # unless package.json changed. Then build the image again.
+      - ./index.js:/app/index.js:ro
+      - ./src:/app/src:ro
+      - ./data:/data
+      # Read only. The program finds the album_cache.json of version 1 here.
+      - .:/project:ro
