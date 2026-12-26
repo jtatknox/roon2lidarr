@@ -1,0 +1,9 @@
+node_modules
+data/
+.env
+config.json
+album_cache*.json
+roon-state.json
+.git
+test
+docs

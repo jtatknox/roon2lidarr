@@ -1,47 +1,191 @@
 # roon2lidarr
-Adds saved roon albums to lidarr on a daily basis with caching.
 
-### Roon-Lidarr Integration
+roon2lidarr is a Roon extension. It watches your Roon library. When you add an album in Roon, it asks Lidarr to monitor and download that one album.
 
-This Node.js service connects your **Roon music library** with **Lidarr**, automating the addition of newly discovered albums from Roon into Lidarr for download or management.
+## How it works
 
-#### Overview
+1. The program pairs with your Roon Core and reads the list of albums in your library.
+2. The first complete scan records all albums as the **baseline**. **The program never sends baseline albums to Lidarr.**
+3. A later scan treats each album that the program does not know as **new**. Roon sometimes changes the artist credit of a known album ("A" becomes "A / B"), so an album with the same title and an artist in common with a known album is not new. Thus, if you add a different album with the same title by the same artist (for example, a second album with the title "Weezer"), the program does not send it to Lidarr. Add it in Lidarr yourself.
+4. For each new album, the program finds the matching release group in MusicBrainz. The title and the artist must both agree.
+5. The program then makes sure that Lidarr monitors that album:
+   - If Lidarr does not have the album, the program adds it and starts a search.
+   - If Lidarr has the album but does not monitor it, the program starts a search and then monitors it.
+   - If Lidarr already monitors the album or has files for it, the program changes nothing.
+6. If the program adds a new artist, Lidarr monitors only that one album. It does not monitor the other albums or future albums.
 
-The script runs as a Roon extension using the official `node-roon-api` and `node-roon-api-browse` packages. Once paired with a Roon Core, it periodically scans the user’s Roon library for new albums, identifies them via the **MusicBrainz API**, and then adds or monitors them in **Lidarr** using its REST API.
+The program scans the library every 24 hours. It processes waiting albums every 60 minutes.
 
-#### Key Features
+- If MusicBrainz or Lidarr does not have the album, the program tries again after 7 days.
+- If an error occurs, the program tries again after 1 hour. It doubles this time after each attempt, up to 24 hours.
 
-* **Automatic Discovery**: Detects new albums from the Roon library each day.
-* **MusicBrainz Lookup**: Matches new albums to MusicBrainz release and artist IDs with Lucene-safe queries.
-* **Lidarr Integration**: Adds new artists or albums to Lidarr, sets monitoring status, and triggers searches for missing files.
-* **Resilient Caching**: Uses a JSON-based cache to track all known albums, preventing duplicates and allowing retries for failed lookups.
-* **Daily and Retry Scheduling**: Scans once per day and retries failed albums every seven days.
-* **Configurable via Environment Variables**:
+When the program is not sure, it does nothing and writes a log message.
 
-  * `LIDARR_URL` – Base URL of the Lidarr instance
-  * `LIDARR_API_KEY` – API key for authentication (required)
-  * `LIDARR_ROOT_FOLDER` – Root folder path for music storage
-  * `LIDARR_QUALITY_PROFILE` – Lidarr quality profile ID
-  * `LIDARR_METADATA_PROFILE` – Lidarr metadata profile ID
+## Requirements
 
-#### Behavior Summary
+- A Roon Core in the same local network
+- Lidarr and its API key
+- Docker, or Node.js 22 or later
 
-1. On startup, the integration loads or creates a local cache file `album_cache.json`.
-2. It discovers and pairs with a Roon Core.
-3. Once connected, it performs an initial library scan and then repeats daily.
-4. For each new album, it:
+If you used an earlier version of this program, read [Upgrade from version 1](#upgrade-from-version-1) first.
 
-   * Looks up metadata in MusicBrainz.
-   * Adds missing artists or albums to Lidarr.
-   * Marks completion or schedules retries for unavailable entries.
-5. Failed integrations are retried weekly until successful.
+## Install with Docker
 
-#### Requirements
+Use a Linux host, for example a home server or a NAS. The container uses the host network, because Roon discovery uses multicast.
 
-* Node.js 18+
-* Roon Core running on the same network
-* Lidarr instance with API access
+```sh
+git clone https://github.com/jtatknox/roon2lidarr.git
+cd roon2lidarr
+cp .env.example .env      # then edit .env
+docker compose up -d --build
+docker compose logs -f
+```
 
-#### Purpose
+Then [authorize the extension in Roon](#authorize-the-extension-in-roon).
 
-This integration closes the gap between **Roon’s local music discovery** and **Lidarr’s automated collection management**, enabling a seamless loop from Roon detection to acquisition via Lidarr.
+The program keeps its data in a Docker volume at `/data`. After you change `.env`, run `docker compose up -d` again. `docker compose restart` does not read `.env` again.
+
+## Install without Docker
+
+```sh
+git clone https://github.com/jtatknox/roon2lidarr.git
+cd roon2lidarr
+npm ci --omit=dev
+cp .env.example .env      # then edit .env
+node --env-file=.env index.js
+```
+
+`node --env-file=.env` reads your settings from `.env`. `npm start` does not read this file. It uses only the variables of your shell.
+
+The program keeps its data in the `data` folder. Run the command from the `roon2lidarr` folder.
+
+## Authorize the extension in Roon
+
+1. Open Roon.
+2. Go to **Settings → Extensions**.
+3. Find **Roon to Lidarr** and click **Enable**.
+
+The program then starts the first scan. It saves the authorization, so you do this only once.
+
+## Configuration
+
+An empty value is the same as no value. If a value has a wrong format (for example, text instead of a number), the program stops and names the variable. If Lidarr does not have the root folder or a profile, or refuses the API key, the program writes an error to the log and continues to run. It sends nothing to Lidarr until the setting is correct.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LIDARR_API_KEY` | none (required) | API key of Lidarr (Settings → General) |
+| `LIDARR_URL` | `http://synology.local:8686` | Address of Lidarr. It can contain a base path, such as `/lidarr` |
+| `LIDARR_ROOT_FOLDER` | `/data/media/music` | Root folder for new artists, as Lidarr sees it |
+| `LIDARR_QUALITY_PROFILE` | `1` | ID of the quality profile for new artists |
+| `LIDARR_METADATA_PROFILE` | `1` | ID of the metadata profile for new artists |
+| `MUSICBRAINZ_URL` | `https://musicbrainz.org` | Address of the MusicBrainz server |
+| `MUSICBRAINZ_CONTACT` | `https://github.com/jtatknox/roon2lidarr` | Contact that the program sends to MusicBrainz |
+| `DATA_DIR` | `./data` | Folder for the data of the program. Docker always uses `/data` |
+| `SCAN_INTERVAL_HOURS` | `24` | Hours between two library scans |
+| `RETRY_DAYS` | `7` | Days before the program tries a "not found" album again |
+| `MAX_NEW_ALBUMS` | `100` | Largest number of new albums in one scan. `0` means no limit |
+| `DRY_RUN` | `false` | `true`, `1` or `yes`: test run. `false`, `0` or `no`: normal run |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+
+`.env.example` sets `DRY_RUN=true`, so that your first run is a test.
+
+## First test with DRY_RUN=true
+
+In a dry run, the program reads from Roon, MusicBrainz and Lidarr, but it changes nothing in Lidarr. It does not save the album state. It does save the Roon authorization.
+
+1. Set `DRY_RUN=true` and `SCAN_INTERVAL_HOURS=1` in `.env`.
+2. Start the program.
+3. Find the Lidarr line in the log. `Lidarr <version> is ready` means that your Lidarr settings are correct. `Cannot use Lidarr: ...` tells you what is wrong. In that case, correct `.env` and start the program again.
+4. Authorize the program in Roon.
+5. Wait until the log shows `First scan: recorded ... albums as the baseline`.
+6. Add one album to your Roon library. Do not restart the program. A restart in a dry run forgets the scan.
+7. Wait for the next scan. This can take up to 2 hours.
+8. Read the log. It shows the MusicBrainz match and the action for Lidarr.
+9. Set `DRY_RUN=false`, remove `SCAN_INTERVAL_HOURS=1`, and start the program again (`docker compose up -d`, or `node --env-file=.env index.js`).
+
+On a new installation, the first normal run records a new baseline. This baseline contains your test album, so the program does not send it to Lidarr.
+
+## MAX_NEW_ALBUMS protection
+
+A scan can suddenly find very many new albums. This occurs, for example, when you add a large folder to Roon. To prevent a flood of downloads, the program does not add any of these albums if their number is larger than `MAX_NEW_ALBUMS`. It writes an error, and it finds the same albums again at the next scan.
+
+You then have two choices:
+
+- **Send the albums to Lidarr.** Set `MAX_NEW_ALBUMS` to a number that is not smaller than the number in the error, and start the program again.
+- **Do not send them.** Make a new baseline. Stop the program, delete `album_cache.json`, and start the program. The new baseline contains all albums. The program also forgets the albums that wait for a retry.
+
+With Docker, delete the file like this:
+
+```sh
+docker compose stop
+docker compose run --rm roon2lidarr rm /data/album_cache.json
+docker compose up -d
+```
+
+Without Docker, delete `data/album_cache.json`.
+
+## Upgrade from version 1
+
+**Move your old `album_cache.json` into the data folder before the first start of version 2.** Otherwise the program makes a new baseline, and it never sends the albums that still wait.
+
+1. Stop the old version: `docker compose down`, or stop the Node.js process.
+2. Copy `album_cache.json` to a safe place outside the `roon2lidarr` folder.
+3. Note your settings. Version 1 users often wrote the API key into `compose.yaml`.
+4. Get the new code (`git pull`). If Git refuses because you changed a file, restore that file with `git checkout -- <file>`, then pull again.
+5. Run `cp .env.example .env`. Write your settings into `.env`.
+6. Put the copy of `album_cache.json` into the data folder.
+
+   With Docker:
+
+   ```sh
+   docker compose build
+   docker compose create
+   docker compose cp /path/to/your/copy/album_cache.json roon2lidarr:/data/album_cache.json
+   ```
+
+   Without Docker:
+
+   ```sh
+   npm ci --omit=dev
+   mkdir -p data
+   cp /path/to/your/copy/album_cache.json data/album_cache.json
+   ```
+
+7. Keep `DRY_RUN=true` and start the program (`docker compose up -d`, or `node --env-file=.env index.js`).
+8. In Roon, go to **Settings → Extensions**. Remove the old **Roon-Lidarr Integration** extension, because its token was public. Then enable **Roon to Lidarr**.
+9. Delete the old `config.json` file, if it is still in the `roon2lidarr` folder.
+10. **Read the log before you continue.** Make sure that it shows `Lidarr <version> is ready`. The program processes the albums that version 1 did not complete. There can be many of them, and `MAX_NEW_ALBUMS` does not limit them.
+11. If the list is correct, set `DRY_RUN=false` and start the program again.
+
+The program converts the old file at the first save of a normal run. It keeps the original as `album_cache.v1.json` in the data folder.
+
+If the list in step 10 contains albums that you do not want, do not set `DRY_RUN=false`. Make a new baseline instead: see [MAX_NEW_ALBUMS protection](#max_new_albums-protection).
+
+## Problem solving
+
+To see the log with Docker, run `docker compose logs -f`. For more detail, set `LOG_LEVEL=debug`.
+
+| Problem | What to do |
+|---|---|
+| The extension does not appear in Roon | Run the program in the same network as the Roon Core. With Docker, keep `network_mode: host`. Docker Desktop on macOS and Windows often blocks Roon discovery. Run the program without Docker there. |
+| The program cannot reach Lidarr | Use an IP address in `LIDARR_URL`, for example `http://192.168.1.10:8686`. The container cannot resolve `.local` names. |
+| Lidarr refuses the API key | Copy the key again from Lidarr (Settings → General). |
+| The root folder or a profile is wrong | The error lists the values that Lidarr has. Use one of them. |
+| MusicBrainz is busy | This is normal. The program waits and tries again. |
+| An album is "not found" | The program did not find a safe match in MusicBrainz, or Lidarr does not know it. The program tries again after `RETRY_DAYS`. You can also add the album in Lidarr yourself. |
+| The log names `MAX_NEW_ALBUMS` | Read [MAX_NEW_ALBUMS protection](#max_new_albums-protection). |
+| The state file is damaged and the program stops | The program does not change the file. Repair the file, or restore a copy. If you delete it, the program makes a new baseline. |
+| You want to authorize the extension again | Stop the program, delete `roon-state.json` in the data folder, and start the program. |
+
+## Development
+
+```sh
+npm ci
+npm test
+```
+
+The tests do not use the network. The program has two runtime dependencies: `node-roon-api` and `node-roon-api-browse`.
+
+## License
+
+[MIT](LICENSE)

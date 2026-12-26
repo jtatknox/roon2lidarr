@@ -1,13 +1,15 @@
-version: "2.0"
 services:
-  roon-app:
+  roon2lidarr:
     build: .
-    container_name: roon-app
+    # Roon discovery uses multicast, which does not cross the default Docker bridge network.
+    network_mode: host
     restart: unless-stopped
-    ports:
-      - "3000:3000"   # change if your app uses another port
-    volumes:
-      - .:/usr/src/app
+    env_file: .env
     environment:
-      - NODE_ENV=production
-      - LIDARR_API_KEY=[your API Key]
+      # A DATA_DIR line in .env must not move the state out of the volume.
+      DATA_DIR: /data
+    volumes:
+      - data:/data
+
+volumes:
+  data:
